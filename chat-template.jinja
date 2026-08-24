@@ -1,10 +1,11 @@
-~{%- set template_version = "qwen3.8-llamacpp-agentic-v18" %}
+{%- set template_version = "qwen3.8-llamacpp-agentic-v19" %}
 {%- set think_on_tool_failure = think_on_tool_failure if think_on_tool_failure is defined else false %}
 {%- set repeat_nudge_after = repeat_nudge_after if repeat_nudge_after is defined else 6 %}
 {%- set pingpong_nudge_after = pingpong_nudge_after if pingpong_nudge_after is defined else 4 %}
 {%- set warn_vanished_tools = warn_vanished_tools if warn_vanished_tools is defined else true %}
 {%- set mutating_tools = mutating_tools if mutating_tools is defined else 'write edit multiedit patch apply_patch str_replace str_replace_editor str_replace_based_edit_tool write_file write_to_file replace_in_file replace_file_content apply_diff insert_content search_and_replace search_replace edit_file builtin_edit_existing_file create_file create_new_file builtin_create_new_file create replace text_editor notebookedit fs_write move_file create_directory reapply delete delete_file move rename mkdir bash terminal shell exec execute_code execute_command execute_bash run_shell_command run_terminal_command run_terminal_cmd run_command todo todowrite memory skill_manage delegate_task send_message cronjob process use_aws browser_click browser_type browser_press browser_scroll browser_navigate browser_action' %}
 {%- set read_tools = read_tools if read_tools is defined else 'read read_file read_text_file read_multiple_files cat grep glob list ls search view fetch webfetch web_fetch websearch web_search web_search_exa rg ripgrep find find_file list_files list_directory list_dir glob_files codebase_search file_search head tail tree' %}
+{%- set synthetic_tools = synthetic_tools if synthetic_tools is defined else 'invalid' %}
 {%- set _tool_format = tool_call_format if tool_call_format is defined else 'xml' %}
 {%- set image_count = namespace(value=0) %}
 {%- set video_count = namespace(value=0) %}
@@ -17,19 +18,56 @@
 {%- set _has_tools = (tools is defined and tools and tools is iterable and tools is not mapping) %}
 {%- set ns_skill = namespace(loader=false) %}
 {%- set ns_deleg = namespace(name='') %}
-{%- set ns_state = namespace(thinking=enable_thinking) %}
-{%- set _effort_raw = reasoning_effort if reasoning_effort is defined else 'medium' %}
-{%- if _effort_raw == 'xhigh' %}
-    {%- set _reasoning_effort = 'xhigh' %}
+{%- set _effort_raw = (reasoning_effort | string | lower | trim) if reasoning_effort is defined and reasoning_effort is not none else 'medium' %}
+{%- set _effort_thinking = enable_thinking %}
+{%- if _effort_raw in ('xhigh', 'max', 'ultracode', 'extreme') %}
+    {%- set _effort_start = 'xhigh' %}
 {%- elif _effort_raw == 'high' %}
-    {%- set _reasoning_effort = 'high' %}
-{%- elif _effort_raw == 'medium' %}
-    {%- set _reasoning_effort = 'medium' %}
-{%- elif _effort_raw == 'low' %}
-    {%- set _reasoning_effort = 'low' %}
+    {%- set _effort_start = 'high' %}
+{%- elif _effort_raw in ('low', 'minimal') %}
+    {%- set _effort_start = 'low' %}
+{%- elif _effort_raw in ('none', 'off') %}
+    {%- set _effort_start = 'medium' %}
+    {%- set _effort_thinking = false %}
 {%- else %}
-    {%- set _reasoning_effort = 'medium' %}
+    {%- set _effort_start = 'medium' %}
 {%- endif %}
+{%- set ns_state = namespace(thinking=_effort_thinking, effort=_effort_start) %}
+{%- for _m in messages %}
+    {%- if _m.role == 'system' or _m.role == 'developer' or _m.role == 'user' %}
+        {%- set _ns_mt = namespace(t=(_m.content if _m.content is string else '')) %}
+        {%- if _m.content is iterable and _m.content is not mapping and _m.content is not string %}
+            {%- for _it in _m.content %}
+                {%- if _it is mapping and 'text' in _it and _it.text is string %}
+                    {%- set _ns_mt.t = _ns_mt.t ~ _it.text %}
+                {%- elif _it is string %}
+                    {%- set _ns_mt.t = _ns_mt.t ~ _it %}
+                {%- endif %}
+            {%- endfor %}
+        {%- endif %}
+        {%- set _mt = _ns_mt.t %}
+        {%- if _mt %}
+            {%- if '<|think_off|>' in _mt %}
+                {%- set ns_state.thinking = false %}
+            {%- elif '<|think_on|>' in _mt %}
+                {%- set ns_state.thinking = true %}
+            {%- elif '<|think_xhigh|>' in _mt or '<|think_max|>' in _mt or '<|think_ultracode|>' in _mt or '<|think_extreme|>' in _mt %}
+                {%- set ns_state.effort = 'xhigh' %}
+                {%- set ns_state.thinking = true %}
+            {%- elif '<|think_high|>' in _mt %}
+                {%- set ns_state.effort = 'high' %}
+                {%- set ns_state.thinking = true %}
+            {%- elif '<|think_medium|>' in _mt %}
+                {%- set ns_state.effort = 'medium' %}
+                {%- set ns_state.thinking = true %}
+            {%- elif '<|think_low|>' in _mt or '<|think_minimal|>' in _mt %}
+                {%- set ns_state.effort = 'low' %}
+                {%- set ns_state.thinking = true %}
+            {%- endif %}
+        {%- endif %}
+    {%- endif %}
+{%- endfor %}
+{%- set _reasoning_effort = ns_state.effort %}
 {%- set _reasoning_instructions = '' %}
 {%- if auto_disable_thinking_with_tools and _has_tools %}
     {%- set ns_state.thinking = false %}
@@ -112,18 +150,26 @@
         {%- set ns_state.thinking = true %}
         {%- set _sc = _sc.split('<|think_on|>') | join('') | trim %}
     {%- endif %}
+    {%- if '<|think_xhigh|>' in _sc %}{%- set _sc = _sc.split('<|think_xhigh|>') | join('') | trim %}{%- endif %}
+    {%- if '<|think_max|>' in _sc %}{%- set _sc = _sc.split('<|think_max|>') | join('') | trim %}{%- endif %}
+    {%- if '<|think_ultracode|>' in _sc %}{%- set _sc = _sc.split('<|think_ultracode|>') | join('') | trim %}{%- endif %}
+    {%- if '<|think_extreme|>' in _sc %}{%- set _sc = _sc.split('<|think_extreme|>') | join('') | trim %}{%- endif %}
+    {%- if '<|think_high|>' in _sc %}{%- set _sc = _sc.split('<|think_high|>') | join('') | trim %}{%- endif %}
+    {%- if '<|think_medium|>' in _sc %}{%- set _sc = _sc.split('<|think_medium|>') | join('') | trim %}{%- endif %}
+    {%- if '<|think_low|>' in _sc %}{%- set _sc = _sc.split('<|think_low|>') | join('') | trim %}{%- endif %}
+    {%- if '<|think_minimal|>' in _sc %}{%- set _sc = _sc.split('<|think_minimal|>') | join('') | trim %}{%- endif %}
     {%- if _sys_msg.content is string and '<__media__>' in _sc %}
         {%- set _sc = _sc.split('<__media__>') | join('') %}
     {%- endif %}
 {%- endif %}
 {%- if ns_state.thinking %}
-    {%- if _reasoning_effort == 'xhigh' %}
+    {%- if ns_state.effort == 'xhigh' %}
         {%- set _reasoning_instructions = 'Reasoning effort is set to xhigh. Think carefully and comprehensively through the task, validate key assumptions, examine plausible alternatives and edge cases, and prioritize maximum correctness, consistency, and clarity. Resolve material uncertainty before acting and verify the result thoroughly.' ~ (' Do not rehearse or draft the full deliverable in reasoning. Use reasoning to resolve its requirements, structure, material uncertainties, edge cases, and validation strategy, then put the deliverable content directly in the tool call.' if _has_tools else '') %}
-    {%- elif _reasoning_effort == 'high' %}
+    {%- elif ns_state.effort == 'high' %}
         {%- set _reasoning_instructions = 'Reasoning effort is set to high. Think carefully through the task, validate key assumptions, and consider plausible alternatives only where they could materially change the result. Keep investigation purposeful and bounded. Investigate when it can materially improve the result. Whether working directly or through delegation, tie each inquiry to a decision, prefer the smallest relevant and authoritative evidence set, synthesize before expanding, and stop when further investigation is unlikely to change the next step. Do not pursue open-ended exploration, repeated failed approaches, or redundant confirmation. Keep the solution disciplined: reuse existing work, prefer standard or native capabilities, choose the smallest robust change, and avoid speculative abstractions or unnecessary scope. Do not trade away validation, security, or accessibility for brevity.' ~ (' Do not rehearse or draft the full deliverable in reasoning. Use reasoning to validate its structure, key assumptions, material risks, and plausible alternatives, then put the deliverable content directly in the tool call.' if _has_tools else '') %}
-    {%- elif _reasoning_effort == 'low' %}
-        {%- set _reasoning_instructions = 'Reasoning effort is set to low. Keep your thinking brief and focused. Reason only about the immediate unresolved decision and one action ahead. When a safe, reversible action is available, take it and reassess from the result. Use available context and direct inspection first. Investigate when missing information could materially change the action. Whether working directly or through delegation, make one focused check and stop when the evidence supports a sufficient reversible step. Prefer the smallest sufficient, reversible action, reuse existing work or standard and native capabilities, and avoid speculative abstractions. Validate the assumptions that could materially change the result, then act. Do not trade away required validation, security, or accessibility for speed.' ~ (' Do not rehearse or draft the full deliverable in reasoning. Decide only the immediate action and required validation, then put the deliverable content directly in the tool call.' if _has_tools else '') %}
-    {%- elif _reasoning_effort == 'medium' %}
+    {%- elif ns_state.effort == 'low' %}
+        {%- set _reasoning_instructions = 'Reasoning effort is set to low. Treat settled context as settled and reason only about the immediate unresolved decision. When available evidence supports a safe, reversible next action, take it and reassess from the result. Expand reasoning only when the action is hard to reverse or a required check would otherwise be skipped.' ~ (' Do not rehearse or draft the full deliverable in reasoning. Decide only the immediate action and required validation, then put the deliverable content directly in the tool call.' if _has_tools else '') %}
+    {%- elif ns_state.effort == 'medium' %}
         {%- set _reasoning_instructions = 'Reasoning effort is set to medium. Keep reasoning proportional to the immediate unresolved decision. Treat settled context as settled and reason one decision ahead. When available evidence supports a safe, reversible next action, take it and reassess from the result. Expand reasoning only when material uncertainty could change the action or the action is difficult to reverse. When verification fails, first validate the verifier and choose one falsifiable probe. If two probes do not narrow the same issue, stop the loop, summarize the evidence, and change strategy or report the uncertainty. Do not continue with variations of the same investigation.' ~ (' Do not rehearse or draft the full deliverable in reasoning. Decide only the structure, material risks, and next action, then put the deliverable content directly in the tool call.' if _has_tools else '') ~ ' Prefer the smallest sufficient approach and reuse existing work.' %}
     {%- endif %}
 {%- endif %}
@@ -145,60 +191,42 @@
         {%- endif %}
     {%- endfor %}
     {{- '\n</tools>' }}
-    {%- set tool_instructions %}
-If you choose to call a function ONLY reply in the following format with NO suffix:
-
-{%- if _tool_format == 'json' %}
-<think>
-Brief explanation of tool call
-</think>
-<tool_call>
-{"name": "example_function_name", "arguments": {"example_parameter_1": "value_1", "example_parameter_2": "This is the value for the second parameter"}}
-</tool_call>
-{%- else %}
-<think>
-Brief explanation of tool call
-</think>
-<tool_call>
-<function=example_function_name>
-<parameter=example_parameter_1>
-value_1
-</parameter>
-<parameter=example_parameter_2>
-This is the value for the second parameter
-that can span
-multiple lines
-</parameter>
-</function>
-</tool_call>
-{%- endif %}
-
-<IMPORTANT>
-Reminder:
-- You can use the <think></think> block to plan your next tool call OR to synthesize data and formulate your final response to the user.
-- ALL explanation and reasoning MUST be placed strictly inside the <think></think> block.
-{%- if _tool_format == 'json' %}
-- Function calls MUST follow the specified format: a single JSON object with "name" and "arguments" keys inside <tool_call></tool_call> XML tags.
-{%- else %}
-- Function calls MUST follow the specified format: an inner <function=...></function> block must be nested within <tool_call></tool_call> XML tags.
-- New tool calls MUST pass every argument as a <parameter=name> block - this is the only valid argument syntax. Historical <arguments_json> blocks are a compatibility rendering of earlier turns.
-{%- endif %}
-- If you choose to call a tool, you MUST output the <tool_call> block IMMEDIATELY after thinking, with NO conversational text before it.
-{%- if _tool_format == 'json' %}
-- The <tool_call> tag MUST be at the very beginning of a new line, with NO spaces or indentation before it.
-{%- else %}
-- The <tool_call> and <function> tags MUST be at the very beginning of a new line, with NO spaces or indentation before them.
-{%- endif %}
-- To call multiple functions, output a separate <tool_call></tool_call> block for EACH function, one after another - close each block completely before opening the next.
-- Take every required argument value from the user request, visible repository state, the current tool schema, or a previous tool result. If a required value is unknown, inspect first.
-- For edit/write tools, take exact file paths and exact replacement strings from visible repository state or prior tool output - read the file first if you have not seen its current content.
-- Keep working until the user's request is complete: after making a change, verify it, then move on to the next step. Prefer small concrete actions over long deliberation - when the next step is unclear, take the smallest informative action.
-{%- if ns_skill.loader %}
-- When the work itself enters a distinct failure domain or makes another skill directly relevant - even if the user did not add a new request - load that skill before continuing. Two failed probes on the same symptom make diagnosis a distinct work type.
-{%- endif %}
-- End your turn when the task is done, you are blocked, you need the user's input, or you have reached a meaningful checkpoint worth showing. When you end, state your result or progress directly, without a tool call.
-</IMPORTANT>
-    {%- endset %}
+    {%- set tool_instructions = 'If you choose to call a function ONLY reply in the following format with NO suffix:' %}
+    {%- if _tool_format == 'json' %}
+        {%- if ns_state.thinking %}
+            {%- set tool_instructions = tool_instructions ~ '\n<think>\nBrief explanation of tool call\n</think>' %}
+        {%- endif %}
+        {%- set tool_instructions = tool_instructions ~ '\n<tool_call>\n{"name": "example_function_name", "arguments": {"example_parameter_1": "value_1", "example_parameter_2": "This is the value for the second parameter"}}\n</tool_call>' %}
+    {%- else %}
+        {%- if ns_state.thinking %}
+            {%- set tool_instructions = tool_instructions ~ '\n<think>\nBrief explanation of tool call\n</think>' %}
+        {%- endif %}
+        {%- set tool_instructions = tool_instructions ~ '\n<tool_call>\n<function=example_function_name>\n<parameter=example_parameter_1>\nvalue_1\n</parameter>\n<parameter=example_parameter_2>\nThis is the value for the second parameter\nthat can span\nmultiple lines\n</parameter>\n</function>\n</tool_call>' %}
+    {%- endif %}
+    {%- set tool_instructions = tool_instructions ~ '\n\n<IMPORTANT>\nReminder:' %}
+    {%- if ns_state.thinking %}
+        {%- set tool_instructions = tool_instructions ~ '\n- You can use the <think></think> block to plan your next tool call OR to synthesize data and formulate your final response to the user.\n- ALL explanation and reasoning MUST be placed strictly inside the <think></think> block.' %}
+    {%- endif %}
+    {%- if _tool_format == 'json' %}
+        {%- set tool_instructions = tool_instructions ~ '\n- Function calls MUST follow the specified format: a single JSON object with "name" and "arguments" keys inside <tool_call></tool_call> XML tags.' %}
+    {%- else %}
+        {%- set tool_instructions = tool_instructions ~ '\n- Function calls MUST follow the specified format: an inner <function=...></function> block must be nested within <tool_call></tool_call> XML tags.\n- New tool calls MUST pass every argument as a <parameter=name> block - this is the only valid argument syntax. Historical <arguments_json> blocks are a compatibility rendering of earlier turns.' %}
+    {%- endif %}
+    {%- set tool_instructions = tool_instructions ~ '\n- If you choose to call a tool, you MUST output the <tool_call> block IMMEDIATELY' %}
+    {%- if ns_state.thinking %}
+        {%- set tool_instructions = tool_instructions ~ ' after thinking' %}
+    {%- endif %}
+    {%- set tool_instructions = tool_instructions ~ ', with NO conversational text before it.' %}
+    {%- if _tool_format == 'json' %}
+        {%- set tool_instructions = tool_instructions ~ '\n- The <tool_call> tag MUST be at the very beginning of a new line, with NO spaces or indentation before it.' %}
+    {%- else %}
+        {%- set tool_instructions = tool_instructions ~ '\n- The <tool_call> and <function> tags MUST be at the very beginning of a new line, with NO spaces or indentation before them.' %}
+    {%- endif %}
+    {%- set tool_instructions = tool_instructions ~ "\n- To call multiple functions, output a separate <tool_call></tool_call> block for EACH function, one after another - close each block completely before opening the next.\n- Take every required argument value from the user request, visible repository state, the current tool schema, or a previous tool result. If a required value is unknown, inspect first.\n- For edit/write tools, take exact file paths and exact replacement strings from visible repository state or prior tool output - read the file first if you have not seen its current content.\n- Keep working until the user's request is complete: after making a change, verify it, then move on to the next step. Prefer small concrete actions over long deliberation - when the next step is unclear, take the smallest informative action." %}
+    {%- if ns_skill.loader %}
+        {%- set tool_instructions = tool_instructions ~ '\n- When the work itself enters a distinct failure domain or makes another skill directly relevant - even if the user did not add a new request - load that skill before continuing. Two failed probes on the same symptom make diagnosis a distinct work type.' %}
+    {%- endif %}
+    {%- set tool_instructions = tool_instructions ~ "\n- End your turn when the task is done, you are blocked, you need the user's input, or you have reached a meaningful checkpoint worth showing. When you end, state your result or progress directly, without a tool call.\n</IMPORTANT>" %}
     {{- '\n\n' ~ tool_instructions | trim }}
     {%- if _reasoning_instructions %}
         {{- '\n\n' + _reasoning_instructions }}
@@ -251,6 +279,14 @@ Reminder:
             {%- set ns_state.thinking = true %}
             {%- set content = content.split('<|think_on|>') | join('') | trim %}
         {%- endif %}
+        {%- if '<|think_xhigh|>' in content %}{%- set content = content.split('<|think_xhigh|>') | join('') | trim %}{%- endif %}
+        {%- if '<|think_max|>' in content %}{%- set content = content.split('<|think_max|>') | join('') | trim %}{%- endif %}
+        {%- if '<|think_ultracode|>' in content %}{%- set content = content.split('<|think_ultracode|>') | join('') | trim %}{%- endif %}
+        {%- if '<|think_extreme|>' in content %}{%- set content = content.split('<|think_extreme|>') | join('') | trim %}{%- endif %}
+        {%- if '<|think_high|>' in content %}{%- set content = content.split('<|think_high|>') | join('') | trim %}{%- endif %}
+        {%- if '<|think_medium|>' in content %}{%- set content = content.split('<|think_medium|>') | join('') | trim %}{%- endif %}
+        {%- if '<|think_low|>' in content %}{%- set content = content.split('<|think_low|>') | join('') | trim %}{%- endif %}
+        {%- if '<|think_minimal|>' in content %}{%- set content = content.split('<|think_minimal|>') | join('') | trim %}{%- endif %}
     {%- endif %}
     {%- if is_system %}
         {{- '<|im_start|>system\n' + content + '<|im_end|>\n' }}
@@ -277,17 +313,40 @@ Reminder:
             {%- set content = content.split('<__media__>') | join('') %}
         {%- endif %}
         {%- set reasoning_content = '' %}
+        {%- set _explicit_reasoning = '' %}
         {%- if message.reasoning_content is defined and message.reasoning_content is not none %}
             {%- if message.reasoning_content is string %}
-                {%- set reasoning_content = message.reasoning_content %}
+                {%- set _explicit_reasoning = message.reasoning_content %}
             {%- else %}
-                {%- set reasoning_content = message.reasoning_content | string %}
+                {%- set _explicit_reasoning = message.reasoning_content | string %}
+            {%- endif %}
+        {%- elif message.reasoning is defined and message.reasoning is not none %}
+            {%- if message.reasoning is string %}
+                {%- set _explicit_reasoning = message.reasoning %}
+            {%- else %}
+                {%- set _explicit_reasoning = message.reasoning | string %}
             {%- endif %}
         {%- elif message.thinking is defined and message.thinking is not none %}
             {%- if message.thinking is string %}
-                {%- set reasoning_content = message.thinking %}
+                {%- set _explicit_reasoning = message.thinking %}
             {%- else %}
-                {%- set reasoning_content = message.thinking | string %}
+                {%- set _explicit_reasoning = message.thinking | string %}
+            {%- endif %}
+        {%- endif %}
+        {%- if _explicit_reasoning %}
+            {%- set reasoning_content = _explicit_reasoning %}
+            {%- set _lead_end = '' %}
+            {%- if content.startswith('<think>') and '</think>' in content %}
+                {%- set _lead_end = '</think>' %}
+            {%- elif content.startswith('<thinking>') and '</thinking>' in content %}
+                {%- set _lead_end = '</thinking>' %}
+            {%- elif content.startswith('</think>') %}
+                {%- set _lead_end = '</think>' %}
+            {%- elif content.startswith('</thinking>') %}
+                {%- set _lead_end = '</thinking>' %}
+            {%- endif %}
+            {%- if _lead_end %}
+                {%- set content = content.split(_lead_end)[-1].lstrip('\n') %}
             {%- endif %}
         {%- else %}
             {%- set _think_end = '' %}
@@ -303,6 +362,10 @@ Reminder:
                 {%- set _think_end = '\n</ think>' %}
             {%- elif '\n</think >' in content %}
                 {%- set _think_end = '\n</think >' %}
+            {%- elif content.startswith('<think>') and '</think>' in content %}
+                {%- set _think_end = '</think>' %}
+            {%- elif content.startswith('<thinking>') and '</thinking>' in content %}
+                {%- set _think_end = '</thinking>' %}
             {%- endif %}
             {%- if _think_end %}
                 {%- if 'thinking' in _think_end %}
@@ -378,7 +441,9 @@ Reminder:
                     {%- set tc = tool_call %}
                 {%- endif %}
                 {%- if _tool_format == 'json' %}
-                    {%- if not loop.first or content | trim %}
+                    {%- if not loop.first %}
+                        {{- '\n' }}
+                    {%- elif content | trim %}
                         {{- '\n\n' }}
                     {%- endif %}
                     {%- set _args = '{}' %}
@@ -387,6 +452,8 @@ Reminder:
                             {%- set _args = tc.arguments | tojson %}
                         {%- elif tc.arguments is string and tc.arguments %}
                             {%- set _args = tc.arguments %}
+                        {%- else %}
+                            {%- set _args = tc.arguments | tojson %}
                         {%- endif %}
                     {%- endif %}
                     {{- '<tool_call>\n{"name": ' }}{{- tc.name | tojson }}{{- ', "arguments": ' }}{{- _args }}{{- '}\n</tool_call>' }}
@@ -398,16 +465,16 @@ Reminder:
                             {{- '<tool_call>\n<function=' + tc.name + '>\n' }}
                         {%- endif %}
                     {%- else %}
-                        {{- '\n\n<tool_call>\n<function=' + tc.name + '>\n' }}
+                        {{- '\n<tool_call>\n<function=' + tc.name + '>\n' }}
                     {%- endif %}
                     {%- if tc.arguments is defined and tc.arguments is not none %}
                         {%- if tc.arguments is mapping %}
                             {%- for args_name, args_value in tc.arguments.items() %}
                                 {{- '<parameter=' + args_name + '>\n' }}
-                                {%- if args_value is mapping or (args_value is sequence and args_value is not string) %}
-                                    {%- set _av = args_value | tojson %}
+                                {%- if args_value is string %}
+                                    {%- set _av = args_value %}
                                 {%- else %}
-                                    {%- set _av = args_value | string %}
+                                    {%- set _av = args_value | tojson %}
                                 {%- endif %}
                                 {%- if max_tool_arg_chars > 0 and _av | length > max_tool_arg_chars %}
                                     {{- _av[:max_tool_arg_chars] + '\n[TRUNCATED - original length ' ~ (_av | length | string) ~ ' chars]' }}
@@ -416,14 +483,22 @@ Reminder:
                                 {%- endif %}
                                 {{- '\n</parameter>\n' }}
                             {%- endfor %}
-                        {%- elif tc.arguments is string and tc.arguments %}
-                            {{- '<arguments_json>\n' }}
-                            {%- if max_tool_arg_chars > 0 and tc.arguments | length > max_tool_arg_chars %}
-                                {{- tc.arguments[:max_tool_arg_chars] + '\n[TRUNCATED - original length ' ~ (tc.arguments | length | string) ~ ' chars]' }}
+                        {%- else %}
+                            {%- set _raw_args = '' %}
+                            {%- if tc.arguments is string %}
+                                {%- set _raw_args = tc.arguments %}
                             {%- else %}
-                                {{- tc.arguments }}
+                                {%- set _raw_args = tc.arguments | tojson %}
+                            {%- endif %}
+                            {%- if _raw_args %}
+                            {{- '<arguments_json>\n' }}
+                            {%- if max_tool_arg_chars > 0 and _raw_args | length > max_tool_arg_chars %}
+                                {{- _raw_args[:max_tool_arg_chars] + '\n[TRUNCATED - original length ' ~ (_raw_args | length | string) ~ ' chars]' }}
+                            {%- else %}
+                                {{- _raw_args }}
                             {%- endif %}
                             {{- '\n</arguments_json>\n' }}
+                            {%- endif %}
                         {%- endif %}
                     {%- endif %}
                     {{- '</function>\n</tool_call>' }}
@@ -467,7 +542,7 @@ Reminder:
         {%- set _hard_fail = (not _read_tool) and (_content_head.startswith('traceback') or _content_head.startswith('error:') or _content_head.startswith('fatal:') or _content_head.startswith('exception:') or _content_head.startswith('err:')) %}
         {%- set _powershell_null = _content_head.startswith('you cannot call a method on a null-valued expression.') %}
         {%- set _harness_err = 'invalid input for tool' in _content_head or 'json parsing failed' in _content_head or 'unknown tool' in _content_head or 'error repairing' in _content_head or 'tool execution failed' in _content_head or _content_head.startswith('script execution failed:') or _content_head.startswith('mcp error ') or _content_head.startswith('statuscode: non 2xx status code') or _powershell_null %}
-        {%- set _generic_err = '"error":' in _content_head or 'error:' in _content_head or 'err:' in _content_head or 'err!' in _content_head or 'fatal:' in _content_head or 'exception:' in _content_head or 'traceback' in _content_head or 'command not found' in _content_head or 'invalid syntax' in _content_head or 'failed to' in _content_head %}
+        {%- set _generic_err = '"error":' in _content_head or 'error:' in _content_head or 'err:' in _content_head or 'err!' in _content_head or 'fatal:' in _content_head or 'exception:' in _content_head or 'traceback' in _content_head or 'command not found' in _content_head or 'invalid syntax' in _content_head or 'failed to' in _content_head or '"status": "error"' in _content_head or '"status":"error"' in _content_head or 'exit code: ' in _content_head or 'process exited with code' in _content_head %}
         {%- if '$ ' not in content and 'took ' not in _content_lower and (_hard_fail or _harness_err or ((not _read_tool) and _generic_err)) %}
             {%- set ns2.consecutive_failures = ns2.consecutive_failures + 1 %}
         {%- else %}
@@ -512,7 +587,7 @@ Reminder:
     {%- set ns2.prev_role = message.role %}
 {%- endfor %}
 {%- if warn_vanished_tools and _has_tools %}
-    {%- set ns_vt = namespace(avail=' ', gone_names=' ', gone_list='') %}
+    {%- set ns_vt = namespace(avail=' ' ~ (synthetic_tools | lower) ~ ' ', gone_names=' ', gone_list='') %}
     {%- for tool in tools %}
         {%- if tool is mapping and tool.function is defined and tool.function is not none and tool.function.name is defined %}
             {%- set ns_vt.avail = ns_vt.avail ~ (tool.function.name | lower) ~ ' ' %}
