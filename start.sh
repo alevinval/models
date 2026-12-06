@@ -1,11 +1,6 @@
 #!/usr/bin/env bash
 set -euo pipefail
+cd "$(dirname "$0")"
 
-LLAMA_BIN=$HOME/personal/llama.cpp/build/bin/llama-server
-# LLAMA_BIN=/usr/bin/llama-server
-
-exec "$LLAMA_BIN" \
-  --metrics \
-  --models-preset models.ini \
-  --host 0.0.0.0 \
-  --port 8080
+# flags live in serve.toml; chunk/mtp/short come from the calibration file in ~/.cache/rusting_strata/
+exec ./rustingstrata serve --preset serve.toml "$@"

@@ -1,0 +1,19 @@
+# rustingstrata serve --preset serve.toml
+model = "Qwen4-35B-A3B-UD-Q4_K_M-00001-of-00002.gguf"
+ple = "Qwen4-35B-A3B-engram-Q8_0.gguf"
+alias = "qwen4-35b-a3b"
+gpu = true
+backend = "cuda"
+kv = "q8"
+v = "q8"
+pin = true
+prefill-cpu = true
+ctx = 65536
+temp = 1.0
+top-k = 20
+top-p = 0.95
+presence-penalty = 0.0
+repeat-penalty = 1.0
+reasoning-effort = "high"
+allowed-hosts = "192.168.0.165"
+addr = "0.0.0.0:8080"
