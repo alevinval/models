@@ -1,0 +1,29 @@
+{
+  "version": 2,
+  "models": [
+    {
+      "model": "Qwen4-35B-A3B-NVFP4.basalt",
+      "alias": "qwen4-35b-a3b",
+      "gpu": "0",
+      "max-context": 65536,
+      "kv": "nvfp4",
+      "temperature": 1.0,
+      "top-k": 20,
+      "top-p": 0.95,
+      "presence-penalty": 0.0,
+      "repetition-penalty": 1.0,
+      "reasoning-effort": "high"
+    }
+  ],
+  "engine": {
+    "resident-experts": true,
+    "drafter": "mtp",
+    "vram-reserve-mib": 700,
+    "fit-max-tokens": true
+  },
+  "server": {
+    "host": "0.0.0.0",
+    "port": 8080,
+    "allowed-host": ["192.168.0.165"]
+  }
+}
