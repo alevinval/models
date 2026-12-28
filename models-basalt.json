@@ -4,12 +4,8 @@
     {
       "model": "Muse-Glimmer-1.5-30B-STQ-3.00bpw-Attn3.50.basalt",
       "alias": "muse-glimmer-1.5-30b",
-      "gpu": "0",
       "max-context": 262144,
-      "max-running": 1,
       "kv": "int8",
-      "spec": 16,
-      "vision": "off",
       "kv-resident": "auto",
       "vram-reserve-mib": 300,
       "prompt-cache-every": 4096
@@ -17,23 +13,17 @@
     {
       "model": "Qwen4-35B-A3B-STQ-4.000bpw-24GB.basalt",
       "alias": "qwen4-35b-a3b",
-      "gpu": "0",
       "max-context": 262144,
-      "max-running": 1,
       "kv": "int8",
       "kv-resident": 65536,
-      "ple-io": "direct",
-      "spec": 8,
       "vram-reserve-mib": 300
     }
   ],
   "engine": {
-    "fit-max-tokens": true,
-    "resident-experts": true
+    "fit-max-tokens": true
   },
   "server": {
     "host": "0.0.0.0",
-    "port": 8080,
     "allowed-host": ["192.168.0.165"]
   }
 }
